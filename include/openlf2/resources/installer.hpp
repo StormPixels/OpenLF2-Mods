@@ -6,6 +6,7 @@
 #include "openlf2/ports/compression.hpp"
 #include <filesystem>
 #include <array>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -66,10 +67,17 @@ struct GameProfile {
     std::string reason;  // the evidence that decided, for the log
 };
 std::string_view game_kind_name(GameKind kind);  // "original", "modded", "darkfiren", "neora"
+struct ZipSource;  // the zip file of a game read in place (installer.cpp)
 class DirectoryArchive final : public ResourceSource {
 public:
     DirectoryArchive() = default;
     static Result<std::unique_ptr<DirectoryArchive>> open(const std::filesystem::path& root);
+    // A ZIP file as the game's main folder, read in place (stored and deflated entries; nothing is extracted). The game's main
+    // directory is the shallowest one inside the zip that meets what a folder must meet: data/ and sprite/ holding files,
+    // and lf2.exe, a lf2_exe/ folder or a root .exe, and data.txt's files all there (see open). The zip's own root is tried
+    // first, then the folders in it, level by level. An error when no directory of the zip meets that (the zip is ignored).
+    // The game's files cannot be written; `decompressor` must outlive the archive.
+    static Result<std::unique_ptr<DirectoryArchive>> open_zip(const std::filesystem::path& zip, const Decompressor& decompressor);
     Result<Bytes> read(std::string_view path) const override;
     // Writes the file through a temporary file that replaces it, next to the existing file of that name or, for a
     // new file, next to the other files of its directory. The index is not changed (a new file is seen at the next
@@ -94,7 +102,21 @@ public:
         return names;
     }
 private:
-    std::map<std::string, std::filesystem::path, std::less<>> files_;
+    // Where a file of the game is: a file on disk, or an entry of the zip file (zipped).
+    struct Location {
+        Location() = default;
+        Location(std::filesystem::path file) : path(std::move(file)) {}
+        std::filesystem::path path;
+        bool zipped = false;
+        std::uint64_t offset = 0, packed = 0, size = 0;  // zipped: local header offset, stored size, decoded size
+        std::uint16_t method = 0;                         // zipped: 0 stored, 8 deflate
+    };
+    Result<Bytes> read_location(const Location& where, std::size_t limit) const;
+    std::optional<std::uintmax_t> location_size(const Location& where) const;
+    // What open and open_zip check after the files are listed; `label` names the game in the log.
+    Result<void> validate(std::string_view label);
+    std::map<std::string, Location, std::less<>> files_;
+    std::shared_ptr<const ZipSource> zip_;
     GameProfile profile_;
     std::string main_exe_;
     void alias_main_exe();

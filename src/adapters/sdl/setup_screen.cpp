@@ -91,15 +91,37 @@ std::vector<std::string> SdlSetupScreen::wrap(std::string_view text) const {
     return lines;
 }
 
-// Buttons in a row along the bottom, right-aligned, in the given order.
+// Buttons along the bottom, right-aligned, in the given order. When they do not fit in one row they wrap into more rows (a grid
+// of buttons, e.g. a list of games); the last row is at the bottom, and a label too long for a row is cut.
 std::vector<SdlSetupScreen::Button> SdlSetupScreen::layout(std::span<const std::string> labels) const {
-    std::vector<Button> buttons;
-    float right = width_ - margin;
-    for (auto label = labels.rbegin(); label != labels.rend(); ++label) {
-        const float width = std::max(64.0f, static_cast<float>(label->size()) * glyph + 16.0f);
-        buttons.insert(buttons.begin(),
-                       Button{*label, SDL_FRect{right - width, height_ - margin - button_height, width, button_height}});
-        right -= width + 8.0f;
+    const float limit = width_ - 2 * margin;
+    const auto longest = static_cast<std::size_t>(std::max(1.0f, (limit - 16.0f) / glyph));
+    std::vector<std::string> shown;
+    std::vector<float> widths;
+    for (const auto& label : labels) {
+        shown.push_back(label.size() > longest ? label.substr(0, longest > 2 ? longest - 2 : longest) + (longest > 2 ? ".." : "") : label);
+        widths.push_back(std::min(limit, std::max(64.0f, static_cast<float>(shown.back().size()) * glyph + 16.0f)));
+    }
+    std::vector<std::vector<std::size_t>> rows(1);
+    float used = 0.0f;
+    for (std::size_t index = 0; index < shown.size(); ++index) {
+        float need = widths[index] + (rows.back().empty() ? 0.0f : 8.0f);
+        if (!rows.back().empty() && used + need > limit) {
+            rows.emplace_back();
+            used = 0.0f;
+            need = widths[index];
+        }
+        rows.back().push_back(index);
+        used += need;
+    }
+    std::vector<Button> buttons(shown.size());
+    for (std::size_t row = 0; row < rows.size(); ++row) {
+        const float top = height_ - margin - button_height - static_cast<float>(rows.size() - 1 - row) * (button_height + 6.0f);
+        float right = width_ - margin;
+        for (auto index = rows[row].rbegin(); index != rows[row].rend(); ++index) {
+            buttons[*index] = Button{shown[*index], SDL_FRect{right - widths[*index], top, widths[*index], button_height}};
+            right -= widths[*index] + 8.0f;
+        }
     }
     return buttons;
 }
@@ -169,7 +191,8 @@ SdlSetupScreen::Reaction SdlSetupScreen::react(const SDL_Event& original, const 
 
 Result<void> SdlSetupScreen::draw(std::string_view text, const std::vector<Button>& buttons, std::optional<double> fraction) {
     auto* renderer = &renderer_;
-    const float button_top = height_ - margin - button_height;
+    float button_top = height_ - margin - button_height;
+    for (const auto& button : buttons) button_top = std::min(button_top, button.area.y);  // the top row of a grid
     const float bar_top = button_top - bar_height - 12.0f;
     bool drawn = SDL_SetRenderLogicalPresentation(renderer, viewport_.width, viewport_.height, SDL_LOGICAL_PRESENTATION_LETTERBOX)
         && SDL_SetRenderScale(renderer, 1.0f, 1.0f)

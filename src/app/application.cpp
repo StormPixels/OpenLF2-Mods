@@ -369,6 +369,13 @@ Result<std::optional<std::filesystem::path>> offer_installer_download(const std:
     return fail(ErrorCode::io, "LF2_v2.0a.exe could not be downloaded");
 #endif
 }
+bool is_zip_file(const std::filesystem::path& path) {
+    auto extension = path.extension().string();
+    for (auto& character : extension) {
+        if (character >= 'A' && character <= 'Z') character = static_cast<char>(character + ('a' - 'A'));
+    }
+    return extension == ".zip";
+}
 // A folder that looks like an extracted LF2: lf2.exe in any case, the lf2_exe/ folder (LF2 Darkfiren), or a data/ folder
 // next to any .exe (mods name their executable freely: NTSD 2.4 P4tch3d.exe, DragonBallSuper.exe, ...).
 bool has_game_marker(const std::filesystem::path& folder) {
@@ -400,34 +407,54 @@ std::optional<std::filesystem::path> find_game_folder(const std::filesystem::pat
     return std::nullopt;
 }
 #else
-// Android: every folder of LF2_ENGINE is a game. One counts when it has the marker and complete assets
-// (DirectoryArchive::open checks them); an incomplete one is only reported (`problem`).
+// Android: every folder and every .zip file of LF2_ENGINE is a game. A folder counts when it has the marker and complete assets
+// (DirectoryArchive::open checks them), a zip when one of its directories does (DirectoryArchive::open_zip looks for the
+// game's main directory inside it); one that does not is only reported (`problem`) and otherwise ignored.
 struct GameFolder {
     std::string name;
-    std::filesystem::path path;
+    std::filesystem::path path;  // the game's folder, or its zip file (zipped)
+    bool zipped = false;
 };
 struct GameScan {
     std::vector<GameFolder> games;
     std::string problem;
 };
-GameScan scan_games(const std::filesystem::path& root) {
+bool game_name_usable(const std::string& name) {
+    if (name.empty() || name.size() > 64 || name.front() == '.') return false;
+    return !std::ranges::any_of(name, [](char c) { return static_cast<unsigned char>(c) < 32; });
+}
+GameScan scan_games(const std::filesystem::path& root, const Decompressor& decompressor) {
     GameScan scan;
     std::error_code error;
     std::filesystem::directory_iterator entries(root, error);
     if (error) return scan;
     for (const auto& entry : entries) {
         std::error_code entry_error;
-        if (!entry.is_directory(entry_error)) continue;
-        const auto name = entry.path().filename().string();
-        if (name.empty() || name.size() > 64 || name.front() == '.') continue;
-        if (std::ranges::any_of(name, [](char c) { return static_cast<unsigned char>(c) < 32; })) continue;
-        if (!has_game_marker(entry.path())) continue;
-        auto opened = DirectoryArchive::open(entry.path());
-        if (!opened) {
-            if (scan.problem.empty()) scan.problem = name + ": " + opened.error().message;
-            continue;
+        if (entry.is_directory(entry_error)) {
+            const auto name = entry.path().filename().string();
+            if (!game_name_usable(name) || !has_game_marker(entry.path())) continue;
+            auto opened = DirectoryArchive::open(entry.path());
+            if (!opened) {
+                if (scan.problem.empty()) scan.problem = name + ": " + opened.error().message;
+                continue;
+            }
+            scan.games.push_back(GameFolder{name, entry.path(), false});
+        } else if (entry.is_regular_file(entry_error) && is_zip_file(entry.path())) {
+            const auto name = entry.path().stem().string();
+            if (!game_name_usable(name)) continue;
+            auto opened = DirectoryArchive::open_zip(entry.path(), decompressor);
+            if (!opened) {
+                if (scan.problem.empty()) scan.problem = entry.path().filename().string() + ": " + opened.error().message;
+                continue;
+            }
+            scan.games.push_back(GameFolder{name, entry.path(), true});
         }
-        scan.games.push_back(GameFolder{name, entry.path()});
+    }
+    // A zip named like a folder (or like another game) is listed by its file name, so every name stays unique.
+    for (auto& game : scan.games) {
+        if (!game.zipped) continue;
+        const auto taken = std::ranges::any_of(scan.games, [&](const GameFolder& other) { return &other != &game && other.name == game.name; });
+        if (taken) game.name = game.path.filename().string();
     }
     std::ranges::sort(scan.games, {}, &GameFolder::name);
     return scan;
@@ -466,6 +493,95 @@ std::string saved_game_name(const SettingsStore& settings) {
     const auto* game = group ? field(*group, "game") : nullptr;
     const auto* name = game ? std::get_if<std::string>(&game->value) : nullptr;
     return name ? *name : std::string();
+}
+// Crash guard. The file loading_game (beside config.json) holds the name of the game this start began to open and a stamp of
+// this build; it is removed once the first menu of that game (menu1) was shown (run). A start that finds it still there for the same
+// game and the same build means the last start of that game never reached its menu (force close): the game is not opened
+// again, the player is told and picks another game, or exits. A new build of the app tries the game again.
+const std::string& build_stamp() {
+    static const std::string stamp = std::string(__DATE__) + " " + __TIME__;
+    return stamp;
+}
+std::filesystem::path loading_marker_path() {
+    auto directory = settings_directory();
+    return directory ? *directory / "loading_game" : std::filesystem::path{};
+}
+bool loading_marker_matches(const std::filesystem::path& marker, std::string_view game) {
+    std::ifstream file(marker, std::ios::binary);
+    std::string name, stamp;
+    if (!file || !std::getline(file, name) || !std::getline(file, stamp)) return false;
+    return name == game && stamp == build_stamp();
+}
+void write_loading_marker(std::string_view game) {
+    const auto marker = loading_marker_path();
+    if (marker.empty()) return;
+    std::ofstream file(marker, std::ios::binary | std::ios::trunc);
+    file << game << '\n' << build_stamp() << '\n';
+    if (!file) std::cerr << "Loading marker: could not write " << marker.string() << '\n';
+}
+void clear_loading_marker() {
+    const auto marker = loading_marker_path();
+    if (marker.empty()) return;
+    std::error_code error;
+    std::filesystem::remove(marker, error);
+}
+Result<ScriptValue> load_settings_document(const SettingsStore& settings);
+// options.game of config.json: the game the next start opens (what the options page writes too).
+Result<void> save_selected_game(SettingsStore& settings, const std::string& name) {
+    auto document = load_settings_document(settings);
+    if (!document) return std::unexpected(document.error());
+    auto* table = std::get_if<ScriptTable>(&document->value);
+    if (!table) return fail(ErrorCode::format, "configuration must be an object");
+    ScriptTable* options = nullptr;
+    for (auto& field : *table) {
+        const auto* key = std::get_if<std::string>(&field.key);
+        if (key && *key == "options") {
+            options = std::get_if<ScriptTable>(&field.value.value);
+            break;
+        }
+    }
+    if (!options) {
+        std::erase_if(*table, [](const ScriptField& field) {
+            const auto* key = std::get_if<std::string>(&field.key);
+            return key && *key == "options";
+        });
+        table->push_back(ScriptField{std::string("options"), ScriptValue{ScriptTable{}}});
+        options = std::get_if<ScriptTable>(&table->back().value.value);
+    }
+    std::erase_if(*options, [](const ScriptField& field) {
+        const auto* key = std::get_if<std::string>(&field.key);
+        return key && *key == "game";
+    });
+    options->push_back(ScriptField{std::string("game"), ScriptValue{name}});
+    auto encoded = write_json(*document);
+    if (!encoded) return std::unexpected(encoded.error());
+    return settings.save(*encoded);
+}
+// The game a guarded start opens: `chosen`, unless the last start of it did not reach its menu. Then the player reads that it
+// cannot be played and, with more than one game, picks one from a grid of buttons (picking the same game again tries it
+// again); with one game the only button is Exit. Nothing when the player exits.
+Result<const GameFolder*> guard_game(const GameScan& scan, const GameFolder* chosen, SetupDialog& dialog, SettingsStore& settings) {
+    const auto marker = loading_marker_path();
+    while (chosen && !marker.empty() && loading_marker_matches(marker, chosen->name)) {
+        std::cerr << "[game] " << chosen->name << " did not reach its menu last time; it is not opened again\n";
+        const bool several = scan.games.size() > 1;
+        const std::array answers{std::string(several ? "Choose game" : "Exit")};
+        auto shown = dialog.choose("GAME: " + chosen->name + "\n\nThe selected game file is not compatible, or not yet compatible, "
+                                   "with OpenLF2 and cannot be played.", answers);
+        if (!shown) return std::unexpected(shown.error());
+        if (!*shown || !several) return nullptr;
+        std::vector<std::string> names;
+        for (const auto& game : scan.games) names.push_back(game.name);
+        auto picked = dialog.choose("CHOOSE A GAME", names);
+        if (!picked) return std::unexpected(picked.error());
+        if (!*picked) continue;  // closed: back to the message
+        const auto& next = scan.games[**picked];
+        if (next.name == chosen->name) clear_loading_marker();  // the same game again: try it again
+        auto saved = save_selected_game(settings, next.name);
+        if (!saved) std::cerr << "Game selection: " << saved.error().message << '\n';
+        chosen = &next;
+    }
+    return chosen;
 }
 #endif
 // Directories searched for the game data, in order: --config-dir alone, otherwise (Android) only
@@ -507,7 +623,8 @@ struct GameData {
 Result<std::optional<GameData>> open_game_data(const Configuration& config,
                                                std::optional<std::reference_wrapper<SetupDialog>> dialog,
                                                const Decompressor& decompressor,
-                                               [[maybe_unused]] std::string_view selected_game) {
+                                               [[maybe_unused]] std::string_view selected_game,
+                                               [[maybe_unused]] SettingsStore& settings) {
     const auto from_installer = [&](const std::filesystem::path& path) -> Result<std::optional<GameData>> {
         auto opened = InstallerArchive::open(path, decompressor);
         if (!opened) return std::unexpected(opened.error());
@@ -521,18 +638,34 @@ Result<std::optional<GameData>> open_game_data(const Configuration& config,
         auto profile = (*opened)->profile();
         return std::optional<GameData>{GameData{std::move(*opened), files, {}, {}, std::move(profile)}};
     };
+    const auto from_zip = [&](const std::filesystem::path& path) -> Result<std::optional<GameData>> {
+        auto opened = DirectoryArchive::open_zip(path, decompressor);
+        if (!opened) return std::unexpected(opened.error());
+        const auto files = (*opened)->file_count();
+        auto profile = (*opened)->profile();
+        return std::optional<GameData>{GameData{std::move(*opened), files, {}, {}, std::move(profile)}};
+    };
     if (!config.installer.empty()) {
         std::error_code error;
         if (std::filesystem::is_directory(config.installer, error)) return from_folder(config.installer);
+        if (is_zip_file(config.installer)) return from_zip(config.installer);  // a game in a zip file
         return from_installer(config.installer);
     }
     auto directories = data_directories(config);
     if (!directories) return std::unexpected(directories.error());
     for (const auto& directory : *directories) {
 #ifdef __ANDROID__
-        const auto scan = scan_games(directory);
-        if (const auto* chosen = pick_game(scan, selected_game)) {
-            auto opened = from_folder(chosen->path);
+        const auto scan = scan_games(directory, decompressor);
+        const GameFolder* picked_game = pick_game(scan, selected_game);
+        if (picked_game && dialog) {
+            auto guarded = guard_game(scan, picked_game, dialog->get(), settings);
+            if (!guarded) return std::unexpected(guarded.error());
+            if (!*guarded) return std::optional<GameData>{};  // the player exits
+            picked_game = *guarded;
+        }
+        if (const auto* chosen = picked_game) {
+            if (dialog) write_loading_marker(chosen->name);  // removed once the game's first frame is shown (run)
+            auto opened = chosen->zipped ? from_zip(chosen->path) : from_folder(chosen->path);
             if (opened && *opened) {
                 (*opened)->game_list = game_list_text(scan, *chosen);
                 for (const auto& game : scan.games) (*opened)->game_paths.push_back(game.path);
@@ -1190,7 +1323,7 @@ Result<void> run(const Configuration& config) {
     const std::string selected_game;
 #endif
     auto game = open_game_data(config, platform ? std::optional{std::ref(platform->setup_dialog())} : std::nullopt, *decompressor,
-                               selected_game);
+                               selected_game, *settings);
     if (!game) return std::unexpected(game.error());
     if (!*game) {
         std::cerr << "OpenLF2 needs LF2_v2.0a.exe, lf2_v20a_Setup.exe or an extracted LF2_v2.0a folder; stopping.\n";
@@ -1389,6 +1522,7 @@ Result<void> run(const Configuration& config) {
     std::string typed;
     GamepadButtons gamepad;
     std::vector<PadState> pads; // the same, per controller
+    bool menu_reached = false;  // set by the action "menu_reached" (see below), used on Android's crash guard
     const auto save_window = [&] {
         const auto placement = platform->window_placement();
         if (!placement) return;
@@ -1589,6 +1723,10 @@ Result<void> run(const Configuration& config) {
                 save_window();
                 return {};
             }
+            if (action == "menu_reached") {
+                menu_reached = true;
+                continue;
+            }
             if (action == "restart_game") {
                 restart_requested = true;
                 save_window();
@@ -1641,6 +1779,15 @@ Result<void> run(const Configuration& config) {
         if (overlapping) simulation.start(std::move(held));
         auto presented = platform->present(frame->commands, frame->viewport);
         if (!presented) return std::unexpected(presented.error());
+        // The first menu (menu1) of the game was drawn without a failure: the crash guard (guard_game) has nothing to remember
+        // any more. The script asks with the action "menu_reached" on the frame that shows it; the marker goes only after
+        // that frame was presented, because a missing picture of the menu fails in present.
+        if (menu_reached) {
+            menu_reached = false;
+#ifdef __ANDROID__
+            clear_loading_marker();
+#endif
+        }
         auto music = platform->music(frame->music);
         if (!music) return std::unexpected(music.error());
         auto played = platform->play(frame->sounds);

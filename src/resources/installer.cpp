@@ -9,7 +9,10 @@
 #include "openlf2/ports/digest.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <fstream>
+#include <map>
 #include <optional>
+#include <set>
 
 namespace openlf2 {
 namespace {
@@ -348,12 +351,145 @@ std::string_view game_kind_name(GameKind kind) {
     return "original";
 }
 
+
+// ---- ZIP files as a game folder ----
+struct ZipSource {
+    std::filesystem::path file;
+    const Decompressor* decompressor = nullptr;
+};
+namespace {
+struct ZipEntry {
+    std::string name;
+    std::uint64_t offset = 0, packed = 0, size = 0;
+    std::uint16_t method = 0;
+};
+std::uint16_t le16(const unsigned char* at) { return static_cast<std::uint16_t>(at[0] | at[1] << 8); }
+std::uint32_t le32(const unsigned char* at) {
+    return static_cast<std::uint32_t>(at[0]) | static_cast<std::uint32_t>(at[1]) << 8 | static_cast<std::uint32_t>(at[2]) << 16 |
+        static_cast<std::uint32_t>(at[3]) << 24;
+}
+std::uint64_t le64(const unsigned char* at) { return le32(at) | static_cast<std::uint64_t>(le32(at + 4)) << 32; }
+// The central directory of a zip file (ZIP64 included). Directories, encrypted entries and methods other than stored and
+// deflate are left out: they cannot be read, so they are as good as missing.
+Result<std::vector<ZipEntry>> read_zip_directory(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return fail(ErrorCode::io, "cannot open zip file: " + file.string());
+    in.seekg(0, std::ios::end);
+    const auto total = static_cast<std::uint64_t>(in.tellg());
+    if (total < 22) return fail(ErrorCode::format, "not a zip file: " + file.string());
+    const std::uint64_t tail_size = std::min<std::uint64_t>(total, 22 + 65535);
+    std::vector<unsigned char> tail(static_cast<std::size_t>(tail_size));
+    in.seekg(static_cast<std::streamoff>(total - tail_size));
+    in.read(reinterpret_cast<char*>(tail.data()), static_cast<std::streamsize>(tail.size()));
+    if (!in) return fail(ErrorCode::io, "cannot read zip file: " + file.string());
+    std::size_t end = std::string::npos;
+    for (std::size_t i = tail.size() - 22 + 1; i-- > 0;) {
+        if (tail[i] == 0x50 && tail[i + 1] == 0x4b && tail[i + 2] == 5 && tail[i + 3] == 6 && i + 22 + le16(&tail[i + 20]) <= tail.size()) {
+            end = i;
+            break;
+        }
+    }
+    if (end == std::string::npos) return fail(ErrorCode::format, "not a zip file (no end of central directory): " + file.string());
+    std::uint64_t count = le16(&tail[end + 10]), directory_size = le32(&tail[end + 12]), directory_offset = le32(&tail[end + 16]);
+    if (count == 0xFFFF || directory_size == 0xFFFFFFFFu || directory_offset == 0xFFFFFFFFu) {
+        if (end >= 20 && le32(&tail[end - 20]) == 0x07064b50) {
+            unsigned char record[56];
+            in.clear();
+            in.seekg(static_cast<std::streamoff>(le64(&tail[end - 20 + 8])));
+            in.read(reinterpret_cast<char*>(record), sizeof record);
+            if (in && le32(record) == 0x06064b50) {
+                count = le64(record + 32);
+                directory_size = le64(record + 40);
+                directory_offset = le64(record + 48);
+            }
+        }
+    }
+    constexpr std::uint64_t directory_limit = 64 * 1024 * 1024;
+    if (directory_size > directory_limit || directory_offset > total || directory_size > total - directory_offset || count > 400000) {
+        return fail(ErrorCode::format, "invalid zip directory: " + file.string());
+    }
+    std::vector<unsigned char> directory(static_cast<std::size_t>(directory_size));
+    in.clear();
+    in.seekg(static_cast<std::streamoff>(directory_offset));
+    in.read(reinterpret_cast<char*>(directory.data()), static_cast<std::streamsize>(directory.size()));
+    if (!in) return fail(ErrorCode::io, "cannot read the zip directory: " + file.string());
+    std::vector<ZipEntry> entries;
+    std::size_t at = 0;
+    while (at + 46 <= directory.size() && le32(&directory[at]) == 0x02014b50) {
+        const unsigned char* header = &directory[at];
+        const auto flags = le16(header + 8);
+        const auto method = le16(header + 10);
+        std::uint64_t packed = le32(header + 20), size = le32(header + 24), offset = le32(header + 42);
+        const std::size_t name_size = le16(header + 28), extra_size = le16(header + 30), comment_size = le16(header + 32);
+        if (at + 46 + name_size + extra_size + comment_size > directory.size()) break;
+        std::string name(reinterpret_cast<const char*>(header + 46), name_size);
+        const unsigned char* extra = header + 46 + name_size;
+        for (std::size_t used = 0; used + 4 <= extra_size;) {  // ZIP64: the 64-bit values of the fields that overflowed
+            const std::size_t length = le16(extra + used + 2);
+            if (used + 4 + length > extra_size) break;
+            if (le16(extra + used) == 1) {
+                std::size_t from = used + 4;
+                const auto take = [&](std::uint64_t& value) {
+                    if (from + 8 <= used + 4 + length) {
+                        value = le64(extra + from);
+                        from += 8;
+                    }
+                };
+                if (size == 0xFFFFFFFFu) take(size);
+                if (packed == 0xFFFFFFFFu) take(packed);
+                if (offset == 0xFFFFFFFFu) take(offset);
+            }
+            used += 4 + length;
+        }
+        at += 46 + name_size + extra_size + comment_size;
+        if (name.empty() || name.back() == '/' || (flags & 1) != 0 || (method != 0 && method != 8)) continue;
+        entries.push_back(ZipEntry{std::move(name), offset, packed, size, method});
+    }
+    return entries;
+}
+Result<Bytes> read_zip_entry(const ZipSource& zip, std::uint64_t offset, std::uint64_t packed, std::uint64_t size,
+                             std::uint16_t method, std::size_t limit) {
+    if (packed > limit || size > limit) return fail(ErrorCode::limit, "zip entry exceeds the size limit");
+    std::ifstream in(zip.file, std::ios::binary);  // one stream per read: reads may run on several threads
+    if (!in) return fail(ErrorCode::io, "cannot open zip file: " + zip.file.string());
+    unsigned char header[30];
+    in.seekg(static_cast<std::streamoff>(offset));
+    in.read(reinterpret_cast<char*>(header), sizeof header);
+    if (!in || le32(header) != 0x04034b50) return fail(ErrorCode::format, "invalid zip entry header");
+    in.seekg(static_cast<std::streamoff>(offset + 30 + le16(header + 26) + le16(header + 28)));
+    Bytes data(static_cast<std::size_t>(packed));
+    in.read(data.data(), static_cast<std::streamsize>(data.size()));
+    if (static_cast<std::uint64_t>(in.gcount()) != packed) return fail(ErrorCode::format, "zip entry is cut short");
+    if (method == 0) {
+        if (packed != size) return fail(ErrorCode::format, "stored zip entry size mismatch");
+        return data;
+    }
+    if (size == 0) return Bytes{};
+    if (zip.decompressor == nullptr) return fail(ErrorCode::dependency, "no decompressor for the zip file");
+    return zip.decompressor->decode(Compression::nsis_deflate, std::span<const char>(data.data(), data.size()),
+                                    static_cast<std::size_t>(size));
+}
+}  // namespace
+
+Result<Bytes> DirectoryArchive::read_location(const Location& where, std::size_t limit) const {
+    if (!where.zipped) return read_file(where.path, limit);
+    if (!zip_) return fail(ErrorCode::io, "zip file not open");
+    return read_zip_entry(*zip_, where.offset, where.packed, where.size, where.method, limit);
+}
+std::optional<std::uintmax_t> DirectoryArchive::location_size(const Location& where) const {
+    if (where.zipped) return where.size;
+    std::error_code error;
+    const auto size = std::filesystem::file_size(where.path, error);
+    if (error) return std::nullopt;
+    return size;
+}
+
 // Finds the game's executable when the folder has no lf2.exe and makes it readable as "lf2.exe". In order: a file
 // game_exe.txt naming a root .exe; else the largest root .exe that is not a helper (unins*, *lobby*, *setup*, ...).
 void DirectoryArchive::alias_main_exe() {
     if (files_.contains("lf2.exe")) { main_exe_ = "lf2.exe"; return; }
     if (const auto named = files_.find("game_exe.txt"); named != files_.end()) {
-        if (auto text = read_file(named->second, 256)) {
+        if (auto text = read_location(named->second, 256)) {
             std::string wanted(text->data(), text->size());
             while (!wanted.empty() && static_cast<unsigned char>(wanted.back()) <= 32) wanted.pop_back();
             std::size_t first = 0;
@@ -375,18 +511,17 @@ void DirectoryArchive::alias_main_exe() {
         return false;
     };
     std::string best;
-    std::filesystem::path best_path;
+    Location best_location;
     std::uintmax_t best_size = 0;
     for (const auto& [file, location] : files_) {
         if (file.find('/') != std::string::npos || !file.ends_with(".exe") || is_helper(file)) continue;
-        std::error_code size_error;
-        const auto size = std::filesystem::file_size(location, size_error);
-        if (size_error) continue;
-        if (best.empty() || size > best_size) { best = file; best_path = location; best_size = size; }
+        const auto size = location_size(location);
+        if (!size) continue;
+        if (best.empty() || *size > best_size) { best = file; best_location = location; best_size = *size; }
     }
     if (best.empty()) return;
     main_exe_ = best;
-    files_.emplace("lf2.exe", best_path);
+    files_.emplace("lf2.exe", best_location);
 }
 
 std::optional<std::filesystem::path> find_game_exe(const std::filesystem::path& folder) {
@@ -434,7 +569,7 @@ std::optional<std::filesystem::path> find_game_exe(const std::filesystem::path& 
 GameProfile DirectoryArchive::detect_profile() const {
     // 1. The owner's word: game_kind.txt (original | modded | darkfiren).
     if (const auto forced = files_.find("game_kind.txt"); forced != files_.end()) {
-        if (auto text = read_file(forced->second, 256)) {
+        if (auto text = read_location(forced->second, 256)) {
             std::string word;
             for (const char c : std::string_view(text->data(), text->size())) {
                 if (c >= 'A' && c <= 'Z') word += static_cast<char>(c + ('a' - 'A'));
@@ -456,7 +591,7 @@ GameProfile DirectoryArchive::detect_profile() const {
     // 4. The original engine layout: lf2.exe decides between untouched and modified.
     const auto exe_file = files_.find("lf2.exe");
     if (exe_file == files_.end()) return {GameKind::original_modded, "no lf2.exe and no Darkfiren files"};
-    auto exe = read_file(exe_file->second, folder_file_limit);
+    auto exe = read_location(exe_file->second, folder_file_limit);
     if (!exe) return {GameKind::original_modded, "lf2.exe cannot be read"};
     if (exe->size() != folder_exe_size) {
         return {GameKind::original_modded, "game exe is " + std::to_string(exe->size()) + " bytes, LF2 v2.0a lf2.exe is " +
@@ -465,6 +600,46 @@ GameProfile DirectoryArchive::detect_profile() const {
     auto digest = sha256(*exe);
     if (!digest || *digest != folder_exe_sha256) return {GameKind::original_modded, "lf2.exe SHA-256 differs from LF2 v2.0a"};
     return {GameKind::original, "lf2.exe is LF2 v2.0a"};
+}
+
+Result<void> DirectoryArchive::validate(std::string_view label) {
+    alias_main_exe();
+    auto identified = identify_folder(*this);
+    if (!identified) return std::unexpected(identified.error());
+    // A folder is not proof of complete assets: data/ and sprite/ must hold files, and every file that
+    // data.txt lists (`file: data\\x.dat`) must exist.
+    std::string missing;
+    for (const std::string_view prefix : {"data/", "sprite/"}) {
+        const auto first = files_.lower_bound(prefix);
+        if (first == files_.end() || !first->first.starts_with(prefix)) missing += std::string(prefix) + " (empty) ";
+    }
+    std::string data_path = "data/data.txt";
+    if (const auto system_dat = read_data_text(*this, "data/system.dat", 1024 * 1024)) {
+        data_path = data_path_from_system_dat(std::string_view(reinterpret_cast<const char*>(system_dat->data()), system_dat->size()));
+    }
+    auto data_text = read_data_text(*this, data_path, 4 * 1024 * 1024);
+    if (!data_text && data_path != "data/data.txt") data_text = read_data_text(*this, "data/data.txt", 4 * 1024 * 1024);
+    std::size_t missing_files = 0;
+    if (data_text) {
+        const std::string_view text(data_text->data(), data_text->size());
+        std::size_t at = 0;
+        while ((at = text.find("file:", at)) != std::string_view::npos) {
+            at += 5;
+            while (at < text.size() && (text[at] == ' ' || text[at] == '\t')) ++at;
+            std::size_t stop = at;
+            while (stop < text.size() && text[stop] != ' ' && text[stop] != '\t' && text[stop] != '\r' && text[stop] != '\n') ++stop;
+            const auto listed = virtual_path(text.substr(at, stop - at));
+            at = stop;
+            if (!listed || files_.contains(*listed)) continue;
+            if (++missing_files <= 3) missing += *listed + " ";
+        }
+    }
+    if (missing_files > 3) missing += "(+" + std::to_string(missing_files - 3) + " more) ";
+    if (!missing.empty()) return fail(ErrorCode::io, "LF2 assets incomplete, missing: " + missing);
+    profile_ = detect_profile();
+    std::fprintf(stderr, "[folder] %s: kind %s (%s), exe %s\n", std::string(label).c_str(),
+        std::string(game_kind_name(profile_.kind)).c_str(), profile_.reason.c_str(), main_exe_.empty() ? "none" : main_exe_.c_str());
+    return {};
 }
 
 Result<std::unique_ptr<DirectoryArchive>> DirectoryArchive::open(const std::filesystem::path& root) {
@@ -484,44 +659,78 @@ Result<std::unique_ptr<DirectoryArchive>> DirectoryArchive::open(const std::file
         archive->files_.emplace(*path, it->path());  // first file wins if names differ only by case
     }
     if (ec) return fail(ErrorCode::io, "cannot list LF2 folder: " + ec.message());
-    archive->alias_main_exe();
-    auto identified = identify_folder(*archive);
-    if (!identified) return std::unexpected(identified.error());
-    // A folder is not proof of complete assets: data/ and sprite/ must hold files, and every file that
-    // data.txt lists (`file: data\\x.dat`) must exist.
-    std::string missing;
-    for (const std::string_view prefix : {"data/", "sprite/"}) {
-        const auto first = archive->files_.lower_bound(prefix);
-        if (first == archive->files_.end() || !first->first.starts_with(prefix)) missing += std::string(prefix) + " (empty) ";
-    }
-    std::string data_path = "data/data.txt";
-    if (const auto system_dat = read_data_text(*archive, "data/system.dat", 1024 * 1024)) {
-        data_path = data_path_from_system_dat(std::string_view(reinterpret_cast<const char*>(system_dat->data()), system_dat->size()));
-    }
-    auto data_text = read_data_text(*archive, data_path, 4 * 1024 * 1024);
-    if (!data_text && data_path != "data/data.txt") data_text = read_data_text(*archive, "data/data.txt", 4 * 1024 * 1024);
-    std::size_t missing_files = 0;
-    if (data_text) {
-        const std::string_view text(data_text->data(), data_text->size());
-        std::size_t at = 0;
-        while ((at = text.find("file:", at)) != std::string_view::npos) {
-            at += 5;
-            while (at < text.size() && (text[at] == ' ' || text[at] == '\t')) ++at;
-            std::size_t stop = at;
-            while (stop < text.size() && text[stop] != ' ' && text[stop] != '\t' && text[stop] != '\r' && text[stop] != '\n') ++stop;
-            const auto listed = virtual_path(text.substr(at, stop - at));
-            at = stop;
-            if (!listed || archive->files_.contains(*listed)) continue;
-            if (++missing_files <= 3) missing += *listed + " ";
-        }
-    }
-    if (missing_files > 3) missing += "(+" + std::to_string(missing_files - 3) + " more) ";
-    if (!missing.empty()) return fail(ErrorCode::io, "LF2 assets incomplete, missing: " + missing);
-    archive->profile_ = archive->detect_profile();
-    std::fprintf(stderr, "[folder] %s: kind %s (%s), exe %s\n", root.filename().string().c_str(),
-        std::string(game_kind_name(archive->profile_.kind)).c_str(), archive->profile_.reason.c_str(),
-        archive->main_exe_.empty() ? "none" : archive->main_exe_.c_str());
+    auto valid = archive->validate(root.filename().string());
+    if (!valid) return std::unexpected(valid.error());
     return archive;
+}
+
+Result<std::unique_ptr<DirectoryArchive>> DirectoryArchive::open_zip(const std::filesystem::path& file, const Decompressor& decompressor) {
+    auto entries = read_zip_directory(file);
+    if (!entries) return std::unexpected(entries.error());
+    struct Named {
+        std::string path;
+        const ZipEntry* entry;
+    };
+    std::vector<Named> named;
+    // For every directory of the zip (the zip's root is ""): what it holds, to find the game's main directory.
+    struct Holds {
+        bool data = false, sprite = false, lf2_exe_file = false, lf2_exe_folder = false, root_exe = false;
+    };
+    std::map<std::string, Holds> directories;
+    directories[""];
+    for (const auto& entry : *entries) {
+        auto path = virtual_path(entry.name);
+        if (!path) continue;  // names that cannot be normalized are not game resources
+        std::size_t slash = 0;
+        for (std::size_t from = 0;; from = slash + 1) {
+            const std::string prefix = path->substr(0, from);
+            const std::string rest = path->substr(from);
+            auto& holds = directories[prefix];
+            if (rest.starts_with("data/")) holds.data = true;
+            if (rest.starts_with("sprite/")) holds.sprite = true;
+            if (rest == "lf2.exe") holds.lf2_exe_file = true;
+            if (rest.starts_with("lf2_exe/")) holds.lf2_exe_folder = true;
+            if (rest.find('/') == std::string::npos && rest.ends_with(".exe")) holds.root_exe = true;
+            slash = path->find('/', from);
+            if (slash == std::string::npos) break;
+        }
+        named.push_back(Named{std::move(*path), &entry});
+    }
+    // A directory can be the game's main one when it has the marker of a game folder (lf2.exe, lf2_exe/ or a root .exe next to
+    // data/) and holds data/ and sprite/. The zip's root first, then deeper ones level by level.
+    std::vector<std::string> candidates;
+    for (const auto& [prefix, holds] : directories) {
+        const bool marker = holds.lf2_exe_file || holds.lf2_exe_folder || (holds.root_exe && holds.data);
+        if (marker && holds.data && holds.sprite) candidates.push_back(prefix);
+    }
+    std::ranges::sort(candidates, [](const std::string& a, const std::string& b) {
+        const auto depth_a = std::ranges::count(a, '/'), depth_b = std::ranges::count(b, '/');
+        return depth_a != depth_b ? depth_a < depth_b : a < b;
+    });
+    auto source = std::make_shared<ZipSource>();
+    source->file = file;
+    source->decompressor = &decompressor;
+    std::string first_problem;
+    for (const auto& prefix : candidates) {
+        auto archive = std::make_unique<DirectoryArchive>();
+        archive->zip_ = source;
+        for (const auto& item : named) {
+            if (!item.path.starts_with(prefix) || item.path.size() == prefix.size()) continue;
+            Location where;
+            where.path = file;
+            where.zipped = true;
+            where.offset = item.entry->offset;
+            where.packed = item.entry->packed;
+            where.size = item.entry->size;
+            where.method = item.entry->method;
+            archive->files_.emplace(item.path.substr(prefix.size()), std::move(where));
+        }
+        auto valid = archive->validate(file.filename().string() + (prefix.empty() ? "" : ":/" + prefix));
+        if (valid) return archive;
+        if (first_problem.empty()) first_problem = valid.error().message;
+    }
+    if (first_problem.empty()) first_problem = "no folder with data/, sprite/ and an executable";
+    return fail(ErrorCode::io, "no LF2 game in zip file " + file.filename().string() + ": " + first_problem);
 }
 
 Result<void> DirectoryArchive::write(std::string_view path, std::string_view text) const {
@@ -529,20 +738,23 @@ Result<void> DirectoryArchive::write(std::string_view path, std::string_view tex
     if (text.size() > write_limit) return fail(ErrorCode::limit, "game file text exceeds 1 MiB");
     auto normalized = virtual_path(path);
     if (!normalized) return std::unexpected(normalized.error());
+    if (const auto zipped = files_.find(*normalized); (zipped != files_.end() && zipped->second.zipped) || zip_) {
+        return fail(ErrorCode::unsupported, "the game is read from a zip file; " + *normalized + " cannot be written");
+    }
     const auto slash = normalized->rfind('/');
     const std::string directory_name = slash == std::string::npos ? std::string() : normalized->substr(0, slash);
     const std::string file_name = slash == std::string::npos ? *normalized : normalized->substr(slash + 1);
     std::filesystem::path directory;
     std::string name = file_name;
     if (const auto existing = files_.find(*normalized); existing != files_.end()) {
-        directory = existing->second.parent_path();
-        name = existing->second.filename().string();  // keep the file's own letter case
+        directory = existing->second.path.parent_path();
+        name = existing->second.path.filename().string();  // keep the file's own letter case
     } else {
         // A new file goes next to the other files of its virtual directory.
         for (const auto& entry : files_) {
             const auto other = entry.first.rfind('/');
             const std::string other_directory = other == std::string::npos ? std::string() : entry.first.substr(0, other);
-            if (other_directory == directory_name) { directory = entry.second.parent_path(); break; }
+            if (other_directory == directory_name) { directory = entry.second.path.parent_path(); break; }
         }
         if (directory.empty()) return fail(ErrorCode::io, "no directory known for " + *normalized);
     }
@@ -557,7 +769,7 @@ Result<Bytes> DirectoryArchive::read(std::string_view path) const {
         return fail(ErrorCode::io, "folder resource missing: " + *normalized);
     }
     std::fprintf(stderr, "[folder] read %s\n", normalized->c_str());
-    auto result = read_file(file->second, folder_file_limit);
+    auto result = read_location(file->second, folder_file_limit);
     if (!result) {
         std::fprintf(stderr, "[folder] FAILED %s: %s\n", normalized->c_str(), result.error().message.c_str());
         result.error().message = *normalized + ": " + result.error().message;

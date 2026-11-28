@@ -555,6 +555,12 @@ function flow.update(state, raw, context)
         if input.button then input.button, input.click = false, false else state.swallow_pointer = nil end
     end
     if not state.quit_dialog and not closed_now then route(state, input, context) end
+    -- The first menu (menu1: the launch screen; the title or the network screen when a start screen asks for it) is up: the host
+    -- removes its crash guard marker (Android) once this frame was shown without a failure.
+    if not state.menu_reached and (state.active == "launch" or state.active == "title" or state.active == "network") then
+        state.menu_reached = true
+        context.action("menu_reached")
+    end
     if joining_cli then
         if state.network.session.error then error(state.network.session.error) end
         -- CLI traces start at the title; the handshake consumes no trace frames.
