@@ -51,6 +51,9 @@ local shared = {
     -- Menu screens (wide_menu.lua): the screens' own pe/menu_back<N> picture sits at the viewport's left edge (true) or is
     -- centred in it (false).
     menu_back_left = false,
+    -- Menu screens (wide_menu.lua): a system.dat scene narrower than the viewport is repeated to its left and right until the
+    -- viewport is covered (true), or drawn once, leaving the viewport colour at the sides (false).
+    menu_back_repeat = true,
 }
 
 -- Every tipe game, by number.

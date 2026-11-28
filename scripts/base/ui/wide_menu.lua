@@ -158,7 +158,8 @@ function wide_menu.wrap(context, width, height)
         else
             put(at)
         end
-        if scene_width < width and not backing and not keyed then
+        -- A tipe game with menu_back_repeat = false (Neora) draws the scene once; the sides keep the viewport colour.
+        if scene_width < width and not backing and not keyed and tipe_game.get("menu_back_repeat", true) then
             -- copies of the whole scene to the left and right until the viewport is covered (at most 20 each side)
             local reach = picture_width or scene_width
             local k = 1
