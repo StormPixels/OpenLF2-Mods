@@ -9,6 +9,6 @@ return {
     name = "LF2 original + mod",
     settings = {
         menu_back_blocks = false,  -- system.dat's <menu_back_N> is not read: the menu picture stays at the left edge
-        menu_back_left = true,  -- the screens' own menu picture sits at the viewport's left edge, not centred
+        menu_back_left = false,  -- the screens' own menu picture is centred in the viewport (not at the left edge as in tipe game 1)
     },  -- otherwise the shared settings: vanilla recording sheet, tall backgrounds use 730
 }

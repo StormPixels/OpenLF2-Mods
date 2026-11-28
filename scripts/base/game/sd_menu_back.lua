@@ -99,7 +99,8 @@ function sd_menu_back.commands(view, tick, y_offset)
     -- (e.g. between two hills) that show the viewport colour. Copies of the unlooped layers, moved right by 794 and 1588, are
     -- drawn first, behind everything: they show only where the real layers leave a hole. [BELUM DIUJI] not run.
     -- Only for a scene wider than the classic 794: one laid out for exactly 794 has nothing beyond it to fill.
-    for copy = (view.right and view.right > 794) and 2 or 0, 1, -1 do
+    -- A tipe game with menu_back_repeat = false (Neora) draws the scene once: no copies at all.
+    for copy = (view.right and view.right > 794 and tipe_game.get("menu_back_repeat", true)) and 2 or 0, 1, -1 do
         for _, layer in ipairs(view.layers) do
             if visible(layer, tick) and not (layer.loop and layer.loop > 0) then
                 commands[#commands + 1] = {"backdrop", layer.resource, layer.x + copy * 794, layer.y + (y_offset or 0), layer.keyed,
