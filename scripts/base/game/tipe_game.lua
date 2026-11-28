@@ -48,6 +48,9 @@ local shared = {
     -- Menu screens (sd_menu_back.lua): the picture(s) and colour of system.dat's <menu_back_N> blocks. false ignores them, so
     -- the screens draw their own pe/menu_back<N> at the left edge, as the original does.
     menu_back_blocks = true,
+    -- Menu screens (wide_menu.lua): the screens' own pe/menu_back<N> picture sits at the viewport's left edge (true) or is
+    -- centred in it (false).
+    menu_back_left = false,
 }
 
 -- Every tipe game, by number.

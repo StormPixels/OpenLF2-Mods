@@ -7,6 +7,7 @@
 -- is moved to the middle (everything by the same amount, the menu_back picture by its own size so a wider picture, e.g.
 -- 1018 x 550, or a taller one is seen whole), and the pointer is moved back the same way for them.
 local constants = require("base/game/constants")
+local tipe_game = require("base/game/tipe_game")
 
 local wide_menu = {}
 local base_width, base_height = constants.screen.width, constants.screen.height
@@ -84,10 +85,12 @@ function wide_menu.shift_y(height)
 end
 
 -- A menu_back picture is centred by its own size and drawn as it is; what is left of the viewport keeps the viewport colour.
+-- A tipe game with `menu_back_left` (original LF2, original + mod) puts it at the viewport's left edge instead, as the original does.
 local function background(context, width, height, resource, y, keyed)
     local picture_width, picture_height = picture_size(resource)
     picture_width, picture_height = picture_width or base_width, picture_height or base_height
-    context.image(resource, math.floor((width - picture_width) / 2), y + math.floor((height - picture_height) / 2), keyed)
+    local at = tipe_game.get("menu_back_left", false) and 0 or math.floor((width - picture_width) / 2)
+    context.image(resource, at, y + math.floor((height - picture_height) / 2), keyed)
 end
 
 -- `context` as the menu screens see it: 794 x 550 coordinates, moved into a viewport `width` x `height`.
