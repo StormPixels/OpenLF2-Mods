@@ -765,6 +765,11 @@ public:
                 for (const char character : name) file += static_cast<char>(character >= 'A' && character <= 'Z' ? character + ('a' - 'A') : character);
                 file += ".png";
                 if (auto bytes = read(file)) return bytes;
+                // BARS (the HP/MP bars and their digits, "sprite\\BARS.png" in PDK.exe) is not a menu picture of neora.dll's list:
+                // it sits directly in sprite/, not in sprite/UI/.
+                std::string root = "sprite/";
+                root.append(file, 10, std::string::npos);  // the lower-case <name>.png after "sprite/ui/"
+                if (auto bytes = read(root)) return bytes;
             }
             // Darkfiren (resource.dat and its moved bitmaps) and lf2_exe/ first, the executable last.
             for (const auto& candidate : bitmap_candidates(name, names_)) {
