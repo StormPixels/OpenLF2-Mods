@@ -52,6 +52,7 @@ return {
     name = "LF2 Neora",
     settings = {
         menu_back_repeat = false,  -- the menu scene is not repeated to the left and right of the picture
+        menu_back_stretch = false,  -- the menu sky is not stretched to the right edge
     },
     setting = setting,
 }

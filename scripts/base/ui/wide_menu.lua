@@ -153,7 +153,8 @@ function wide_menu.wrap(context, width, height)
                 at = x - left + (width - scene_width)
             end
         end
-        if sky and picture_width and at + picture_width < width then
+        -- `menu_back_stretch` = false (Neora): the sky is not stretched either, so nothing is drawn right of the picture.
+        if sky and picture_width and at + picture_width < width and tipe_game.get("menu_back_stretch", true) then
             put(at, width - at)   -- the sky picture ends short of the viewport's right edge: it is stretched to reach it
         else
             put(at)

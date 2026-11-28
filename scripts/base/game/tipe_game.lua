@@ -54,6 +54,9 @@ local shared = {
     -- Menu screens (wide_menu.lua): a system.dat scene narrower than the viewport is repeated to its left and right until the
     -- viewport is covered (true), or drawn once, leaving the viewport colour at the sides (false).
     menu_back_repeat = true,
+    -- Menu screens (wide_menu.lua): the sky picture of a scene narrower than the viewport is stretched to the viewport's right
+    -- edge (true), or kept at its own size (false).
+    menu_back_stretch = true,
 }
 
 -- Every tipe game, by number.
