@@ -9,5 +9,6 @@ return {
     name = "LF2 Darkfiren",
     settings = {
         compact_sheet = true,  -- the compact recording sheet of the Darkfiren pack
+        center_face_pictures = false,  -- as before: the pictures stay at the corner of the face box
     },
 }

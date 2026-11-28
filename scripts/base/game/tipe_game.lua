@@ -42,6 +42,12 @@ local shared = {
     shake_value = 3,
     -- Stage mode keeps the team choice of the character menu (the original puts every player in team 1).
     unlock_teams = false,
+    -- Character menu: the join (CMA) and countdown (CM1 to CM5) pictures smaller than the 120 x 120 face box are drawn centred in
+    -- it (character_select.lua). false keeps them at the top left corner of the box.
+    center_face_pictures = true,
+    -- Menu screens (sd_menu_back.lua): the picture(s) and colour of system.dat's <menu_back_N> blocks. false ignores them, so
+    -- the screens draw their own pe/menu_back<N> at the left edge, as the original does.
+    menu_back_blocks = true,
 }
 
 -- Every tipe game, by number.

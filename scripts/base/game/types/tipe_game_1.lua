@@ -8,5 +8,6 @@ return {
     name = "LF2 original",
     settings = {
         tall_view_height = 550,  -- every background keeps the classic 550 high picture
+        menu_back_blocks = false,  -- system.dat's <menu_back_N> is not read: the menu picture stays at the left edge
     },
 }

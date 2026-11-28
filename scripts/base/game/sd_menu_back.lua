@@ -7,6 +7,7 @@
 -- The screens call view() and paint() / commands(); nothing here draws by itself. Kept compatible with Lua 5.1/LuaJIT.
 local system_data = require("base/game/system_data")
 local wide_menu = require("base/ui/wide_menu")
+local tipe_game = require("base/game/tipe_game")
 local sd_menu_back = {}
 
 local default_pictures = 13  -- pe/menu_back1 .. pe/menu_back13, sprite/menu/1.bmp .. 13.bmp
@@ -25,6 +26,9 @@ sd_menu_back.resource_of = resource_of
 -- The picture(s) of block `index` for the menu seed `seed` (0 .. n-1 picks like the screens' old `seed % 13 + 1`), or nil when
 -- system.dat has no such block. {color = {r, g, b} or nil, layers = {{resource, x, y, keyed, loop, cc, c1, c2}}}.
 function sd_menu_back.view(index, seed)
+    -- A tipe game that does not read system.dat's <menu_back_N> (original LF2 and original + mod) keeps the screens' own picture,
+    -- which sits at the left edge, exactly as when system.dat has no such block.
+    if not tipe_game.get("menu_back_blocks", true) then return nil end
     local shown = system_data.menu_back_choose(index, function(count) return (seed or 0) % count end)
     if not shown then return nil end
     local view = {layers = {}}

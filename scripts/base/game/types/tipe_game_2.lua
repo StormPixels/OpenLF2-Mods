@@ -7,5 +7,7 @@ return {
     id = 2,
     kind = "modded",
     name = "LF2 original + mod",
-    settings = {},  -- the shared settings as they are: vanilla recording sheet, tall backgrounds use 730
+    settings = {
+        menu_back_blocks = false,  -- system.dat's <menu_back_N> is not read: the menu picture stays at the left edge
+    },  -- otherwise the shared settings: vanilla recording sheet, tall backgrounds use 730
 }

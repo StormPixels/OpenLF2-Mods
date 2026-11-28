@@ -137,6 +137,37 @@ end
 local function image(state, path, x, y) state.display[#state.display + 1] = {"image", path, x + (state.dx or 0), y} end
 -- With black as the transparent colour (the options panel rows).
 local function keyed_image(state, path, x, y) state.display[#state.display + 1] = {"image", path, x + (state.dx or 0), y, true} end
+
+-- The face box of a slot is 120 x 120 (the size of rFace). The join and countdown pictures (CMA, CMA2, CM1 to CM5) of a game that
+-- trimmed them (Neora: CMA 120 x 66, CM1 to CM5 51 x 58) are drawn centred in that box; a picture of the full size stays at 0, 0.
+local face_box = 120
+local face_picture_sizes = {}
+local function le32(bytes, at) return bytes:byte(at) + bytes:byte(at + 1) * 256 + bytes:byte(at + 2) * 65536 + bytes:byte(at + 3) * 16777216 end
+local function be32(bytes, at) return bytes:byte(at) * 16777216 + bytes:byte(at + 1) * 65536 + bytes:byte(at + 2) * 256 + bytes:byte(at + 3) end
+local function face_picture_size(path)
+    local known = face_picture_sizes[path]
+    if known == nil then
+        known = false
+        local ok, bytes = pcall(engine.read_resource, path)
+        if ok and type(bytes) == "string" then
+            if #bytes >= 24 and bytes:sub(1, 4) == "\137PNG" then
+                known = {be32(bytes, 17), be32(bytes, 21)}
+            elseif #bytes >= 26 and bytes:sub(1, 2) == "BM" then
+                local height = le32(bytes, 23)
+                if height >= 2147483648 then height = 4294967296 - height end
+                known = {le32(bytes, 19), height}
+            end
+        end
+        face_picture_sizes[path] = known
+    end
+    return known
+end
+local function centred_in_face(path)
+    if not tipe_game.get("center_face_pictures", false) then return 0, 0 end
+    local size = face_picture_size(path)
+    if not size or size[1] <= 0 or size[2] <= 0 then return 0, 0 end
+    return math.max(0, math.floor((face_box - size[1]) / 2)), math.max(0, math.floor((face_box - size[2]) / 2))
+end
 local white, computer_red, option_blue = 0xffffff, 0xff9b9b, 0x9b9bff
 local music_title, music_hint = 0x5a77d8, 0x223fa0
 local count_greyed, count_box = 0x5068c0, 0x2f479f
@@ -528,9 +559,13 @@ end
 
 local function empty_slot(state, index, slot, keys, col, row, all_empty)
     if state.countdown == idle_countdown then
-        image(state, state.blink % 5 < 3 and "pe/cma" or "pe/cma2", col + places.face_dx, row + places.face_dy)
+        local picture = state.blink % 5 < 3 and "pe/cma" or "pe/cma2"
+        local dx, dy = centred_in_face(picture)
+        image(state, picture, col + places.face_dx + dx, row + places.face_dy + dy)
     elseif state.countdown >= 0 then
-        image(state, "pe/cm" .. (math.floor(state.countdown / 30) + 1), col + places.face_dx, row + places.face_dy)
+        local picture = "pe/cm" .. (math.floor(state.countdown / 30) + 1)
+        local dx, dy = centred_in_face(picture)
+        image(state, picture, col + places.face_dx + dx, row + places.face_dy + dy)
     end
     if pressed(keys, "c") then
         if trigger(slot, state.last_menu == menus.human_slots) then
