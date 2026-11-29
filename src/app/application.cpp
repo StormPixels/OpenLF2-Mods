@@ -1523,6 +1523,12 @@ Result<void> run(const Configuration& config) {
     GamepadButtons gamepad;
     std::vector<PadState> pads; // the same, per controller
     bool menu_reached = false;  // set by the action "menu_reached" (see below), used on Android's crash guard
+    // The startup frame above already ran the script once, and the script asks for "menu_reached" only once (when menu1 is the
+    // active screen). Its actions are not looped over anywhere else, so look for that one here; otherwise the crash guard marker
+    // is never removed and the next start reports the game as incompatible although menu1 was shown.
+    for (const auto& action : initial_frame->actions) {
+        if (action == "menu_reached") menu_reached = true;
+    }
     const auto save_window = [&] {
         const auto placement = platform->window_placement();
         if (!placement) return;
