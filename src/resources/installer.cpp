@@ -466,7 +466,7 @@ Result<Bytes> read_zip_entry(const ZipSource& zip, std::uint64_t offset, std::ui
     }
     if (size == 0) return Bytes{};
     if (zip.decompressor == nullptr) return fail(ErrorCode::dependency, "no decompressor for the zip file");
-    return zip.decompressor->decode(Compression::nsis_deflate, std::span<const char>(data.data(), data.size()),
+    return zip.decompressor->decode(Compression::deflate, std::span<const char>(data.data(), data.size()),
                                     static_cast<std::size_t>(size));
 }
 }  // namespace

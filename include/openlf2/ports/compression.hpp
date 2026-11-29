@@ -8,7 +8,9 @@
 #include <cstdint>
 
 namespace openlf2 {
-enum class Compression : std::uint8_t { stored, zlib, bzip2, nsis_deflate };
+// deflate: a raw deflate stream as ZIP files hold it (standard blocks, no zlib header); nsis_deflate is NSIS's own variant
+// (its stored blocks have no length check), so it cannot read ZIP data.
+enum class Compression : std::uint8_t { stored, zlib, bzip2, nsis_deflate, deflate };
 class Decompressor {
 public:
     virtual ~Decompressor() = default;
