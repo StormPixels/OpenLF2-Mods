@@ -115,7 +115,7 @@ private:
 };
 
 void show_startup_error(const std::string& message) {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenLF2", message.c_str(), nullptr);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "LF2 Engine Mobile", message.c_str(), nullptr);
 }
 }
 #endif

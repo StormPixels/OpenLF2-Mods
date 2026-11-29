@@ -145,7 +145,7 @@ if [[ -n "${OPENLF2_ANDROID_VERSION_NAME:-}" ]]; then
 fi
 gradle "${gradle_args[@]}" "assemble${build_type^}"
 
-artifact="$root/out/OpenLF2-Android-api21-$abi.apk"
+artifact="$root/out/LF2EM-Android-api21-$abi.apk"
 cp "$root/android/app/build/outputs/apk/$build_type/app-$build_type.apk" "$artifact"
 python3 - "$artifact" <<'PY'
 import sys

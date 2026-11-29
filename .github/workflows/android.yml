@@ -49,6 +49,9 @@ jobs:
           restore-keys: |
             conan2-2.32.0-android-luajit2-api21-${{ matrix.abi }}-
       - name: Build APK
+        env:
+          OPENLF2_ANDROID_VERSION_NAME: '0.1.0-alpha'
+          OPENLF2_ANDROID_VERSION_CODE: ${{ github.run_number }}
         run: bash dist/build-android.sh '${{ matrix.abi }}'
       - name: Save compiled Conan packages
         if: ${{ always() && steps.conan-cache.outputs.cache-hit != 'true' && hashFiles(format('build/android/{0}/conan-cache.tgz', matrix.abi)) != '' }}
@@ -58,8 +61,8 @@ jobs:
           key: conan2-2.32.0-android-luajit2-api21-${{ matrix.abi }}-${{ hashFiles('conanfile.py', 'conan/luajit/conanfile.py', 'dist/build-android.sh', '.github/workflows/android.yml') }}
       - uses: actions/upload-artifact@v4
         with:
-          name: OpenLF2-Android-${{ matrix.abi }}
+          name: LF2EM-Android-${{ matrix.abi }}
           path: |
-            out/OpenLF2-Android-api21-${{ matrix.abi }}.apk
-            out/OpenLF2-Android-api21-${{ matrix.abi }}.apk.sha256
+            out/LF2EM-Android-api21-${{ matrix.abi }}.apk
+            out/LF2EM-Android-api21-${{ matrix.abi }}.apk.sha256
           if-no-files-found: error

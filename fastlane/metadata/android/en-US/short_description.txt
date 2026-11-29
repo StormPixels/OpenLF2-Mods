@@ -1,1 +1,1 @@
-Open-source reimplementation of Little Fighter 2
+Fan-made Little Fighter 2 engine for Android with mod support

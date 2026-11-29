@@ -1,13 +1,11 @@
-OpenLF2 reimplements the fast, side-view fighting game Little Fighter 2 v2.0a.
+LF2 Engine Mobile (LF2 EM) is a fan-made, open-source Android engine for Little Fighter 2, built on the OpenLF2 reimplementation. It is in alpha.
 
-Play Versus, Stage, Battle, Championship, Team Championship, and Demo modes. Play
-with keyboard, controller, or touch controls, and connect to other OpenLF2 players
-over a network.
+It plays your own, extracted game folders: the original LF2 v2.0a, mods made from it, and LF2 Darkfiren. Put each game in its own folder (or .zip) inside /storage/emulated/0/LF2_ENGINE/ and pick the game in Options. Games are detected automatically.
 
-OpenLF2 is an independent reimplementation and is not affiliated with the original
-game's authors. It does not include the original game or its assets. To play, provide
-your own copy of the Little Fighter 2 v2.0a installer. OpenLF2 can optionally download
-the installer from archive.org after asking you.
+Play Versus, Stage, Battle, Championship, Team Championship, and Demo modes with touch controls, a controller, or a keyboard.
 
-The project is open source under the MIT license. See the website for source code,
-release notes, and support: https://openlf2.github.io/OpenLF2/
+Not included: the original game or any mod. You must provide your own files. LF2 EM needs "All files access" to read the LF2_ENGINE folder.
+
+Not tested yet: recording and network games. They may be added in a later update.
+
+LF2 Engine Mobile is created by StormPixels. It is an independent fan project. It is not affiliated with the authors of Little Fighter 2 or of any mod. The code is open source under the MIT license.

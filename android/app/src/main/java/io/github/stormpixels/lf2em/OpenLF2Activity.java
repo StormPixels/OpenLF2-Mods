@@ -1,4 +1,4 @@
-package io.github.openlf2.openlf2;
+package io.github.stormpixels.lf2em;
 
 import android.Manifest;
 import android.content.Intent;

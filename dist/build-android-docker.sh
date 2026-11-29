@@ -15,4 +15,4 @@ docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
     openlf2-android:local \
     bash dist/build-android.sh "$abi"
 
-printf 'APK: %s\n' "$root/out/OpenLF2-Android-api21-$abi.apk"
+printf 'APK: %s\n' "$root/out/LF2EM-Android-api21-$abi.apk"

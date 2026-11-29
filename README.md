@@ -1,19 +1,57 @@
-<p align="center"><img src="dist/io.github.openlf2.OpenLF2.svg" alt="OpenLF2 logo" width="128" height="128"></p>
+<p align="center"><img src="docs/images/lf2em-icon.png" alt="LF2 Engine Mobile icon" width="160" height="160"></p>
 
-# OpenLF2
+# LF2 Engine Mobile (LF2 EM)
 
-OpenLF2 is a playable, open-source reimplementation of **Little Fighter 2 v2.0a**.
-It recreates the original’s fast, side-view fighting gameplay and supports mods.
+LF2 Engine Mobile is a fan-made, open-source Android engine for **Little Fighter 2**, based on
+[OpenLF2](https://github.com/OpenLF2/OpenLF2). It runs your own copy of the original game,
+mods made from it, and **LF2 Darkfiren**. **Status: alpha (0.1.0-alpha).**
 
-## What you can play
+Created and maintained by **StormPixels**.
 
-- Versus, Stage, Battle, Championship, Team Championship, and Demo modes
-- Keyboard and controller play, with touch controls on supported screens
-- Music, recordings, and replays (compatible)
-- Network matches between OpenLF2 players
+## What it adds to OpenLF2
 
-OpenLF2 is under active development. We continue to refine gameplay compatibility
-with the original game.
+- Plays extracted game folders (or `.zip` files) from one shared folder, `LF2_ENGINE`, instead of only the installer
+- Several games side by side, detected automatically (original LF2, mods of the original, LF2 Darkfiren) and chosen in **Options → Game**
+- LF2 Darkfiren data: frames up to 998, `system.dat` blocks, mode files and more
+- A crash guard: a game that force closes before its first menu is not opened again until you choose it again
+- Touch controls, an options page, and everything else OpenLF2 offers (see [Beyond the original](#beyond-the-original))
+
+## Getting started (Android)
+
+1. Download the APK (arm64-v8a, Android 5.0+) from the [Releases](../../releases) page and install it.
+2. Allow **All files access** when asked. LF2 EM creates `/storage/emulated/0/LF2_ENGINE/`.
+3. Put each game in its own folder inside it, for example `LF2_ENGINE/LF2_v2.0a/` (with `data`, `sprite`, ...), or as a `.zip`.
+4. Start LF2 EM. With several games, pick one in **Options → Game**.
+
+No game files are included. Provide your own copy. If you see "LF2_ENGINE NOT INSTALLED", the folder
+is empty or the permission is missing. If you see "not compatible", the selected game force closed
+before its first menu; choose the game again to retry it, or pick another one.
+
+## Supported game types
+
+LF2 EM looks at each game folder in `LF2_ENGINE` and picks the rule set that fits it. You do not have to
+choose; the detected type is written to the log (`[game] rule set: ...`).
+
+| Game type | How it is recognised | Notes |
+|---|---|---|
+| **LF2 original** (extracted folder) | `lf2.exe` in the folder is exactly LF2 v2.0a (same size and SHA-256) | The classic rules |
+| **LF2 with mods** (made from the original) | Original layout (`data`, `sprite`, ...) but a different `lf2.exe`, or none, and no Darkfiren files | The original rules with the mod's own data |
+| **LF2 Darkfiren** | `data/system.dat` **and** `data/resource.dat` are present | Darkfiren rules: frames up to 998, `system.dat` blocks, mode files |
+| **Mods made from LF2 Darkfiren** | Same as Darkfiren: they keep `data/system.dat` and `data/resource.dat` | Run with the Darkfiren rules; the name of the executable does not matter |
+| **LF2 Neora** (experimental) | `neora.dll` next to the executable | Not part of the tested set yet |
+
+If a game is detected as the wrong type (for example a Darkfiren-based mod that dropped `resource.dat`),
+put a text file named `game_kind.txt` in its folder containing one word: `original`, `modded`,
+`darkfiren` or `neora`. That word wins over the automatic detection.
+
+A game folder must have non-empty `data/` and `sprite/` folders, and every file listed in its `data.txt`
+must exist. Games are detected from the extracted folder (or `.zip`); an installer is not needed.
+
+## Known limitations
+
+- **Recording and network games have not been tested or fixed yet.** They may come in a later update.
+- Tested for: the original LF2 v2.0a, mods made from it, and LF2 Darkfiren. Other kinds of games may not work.
+- Only an arm64-v8a build is made.
 
 ## Beyond the original
 
@@ -27,36 +65,7 @@ with the original game.
   fonts, optionally antialiased; "default" keeps the original's bitmap font. Builds without
   SDL3_ttf offer only "default". See [Translations](#translations)
 
-## Getting started
-
-Try the [WebAssembly build in your browser](https://openlf2.github.io/OpenLF2/) — no install
-needed beyond your own copy of the installer, see below.
-
-### Downloads
-
-| Platform | Downloads |
-| --- | --- |
-| Windows | [x86](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-Windows-x86.exe) · [x64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-Windows-x64.exe) · [ARM64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-Windows-arm64.exe) |
-| Linux | AppImage: [x86](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-i686.AppImage) · [x64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-x86_64.AppImage) · [ARM64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-aarch64.AppImage)<br>DEB: [x86](https://github.com/OpenLF2/OpenLF2/releases/latest/download/openlf2_i386.deb) · [x64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/openlf2_amd64.deb) · [ARM64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/openlf2_arm64.deb) |
-| macOS | [ARM64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-macos-arm64.app.zip) · [x64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-macos-x64.app.zip) |
-| Android | [ARM64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-Android-api21-arm64-v8a.apk) · [ARMv7](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-Android-api21-armeabi-v7a.apk) · [x86](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-Android-api21-x86.apk) · [x64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-Android-api21-x86_64.apk) |
-| iOS | [ARM64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-iOS-arm64-unsigned.ipa) |
-| Switch | [ARM64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-Switch-arm64.nro) |
-| PortMaster | [ARM64](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-PortMaster.zip) |
-| Vita | [ARMv7](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-Vita-armv7.vpk) |
-| Web | [Browser build](https://github.com/OpenLF2/OpenLF2/releases/latest/download/OpenLF2-Web.zip) |
-
-[<img src="https://flathub.org/api/badge?locale=en" alt="Get it on Flathub" width="160">](https://flathub.org/apps/io.github.openlf2.OpenLF2)
-
-See the [full release page](https://github.com/OpenLF2/OpenLF2/releases) for checksums and release notes.
-
-OpenLF2 needs the **Little Fighter 2 v2.0a installer** to load the original game data.
-Both `LF2_v2.0a.exe` and `lf2_v20a_Setup.exe` are supported and verified by SHA-256.
-The installer is not included in the downloads. Flatpak downloads it separately during
-installation; on other platforms, provide your own copy when prompted. OpenLF2 reads
-its resources without installing or extracting the game.
-
-### Build from source
+### Build from source (desktop, from upstream)
 
 Requirements: CMake 3.25+, Ninja, a C++23 compiler, and development packages for SDL3,
 LuaJIT, zlib, bzip2, OpenSSL, FFmpeg, and libcurl. SDL3_ttf is optional (translated languages).
@@ -71,27 +80,24 @@ Useful flags: `--config-dir DIR` (settings/data location), `--mod PATH` (load a 
 `--headless` (no window), `--scripts DIR` (run from source scripts instead of the copy
 beside the executable).
 
-### Flatpak
-
-Build with the Freedesktop 26.08 SDK (`flatpak`, `flatpak-builder`, and `appstream` required):
-
-```sh
-flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-bash dist/build-flatpak.sh
-flatpak remote-add --user --if-not-exists --no-gpg-verify openlf2-local build/flatpak-repo
-flatpak install --user openlf2-local io.github.openlf2.OpenLF2
-flatpak run io.github.openlf2.OpenLF2
-```
-
-The installer downloads automatically from archive.org during installation.
-The repository archive is written to `out/OpenLF2-flatpak-repo.tar.gz`.
-Controller access requires Flatpak 1.15.6+.
-
 ## Network play
 
-Network matches connect OpenLF2 players to other OpenLF2 players; compatibility with
-original LF2 is not supported. Choose **Network Game** in the launch screen to host or join.
+Network matches connect OpenLF2-engine players to each other; compatibility with
+original LF2 is not supported. **Not yet tested in LF2 Engine Mobile** (planned for a later update). Choose **Network Game** in the launch screen to host or join.
 The default port is TCP 12345.
+
+## Credits
+
+- **StormPixels**, creator and maintainer of LF2 Engine Mobile
+- [OpenLF2](https://github.com/OpenLF2/OpenLF2) and its contributors (Laserlicht, Zer0w), the base of this project (MIT)
+- Marti Wong and Starsky Wong, the authors of Little Fighter 2
+- Darkfiren, the author of LF2 Darkfiren, and the authors of the other mods this engine can run
+
+## Special Thanks
+
+- **Marti Wong and Starsky Wong**, the authors of Little Fighter 2. Their game is the reason this project exists, and it has kept a community of players and modders going for over two decades.
+- **Laserlicht, Zer0w and the other OpenLF2 contributors**, for building the open-source engine that LF2 Engine Mobile is based on, and for releasing it under the MIT license so it could be taken to Android.
+- **Darkfiren**, the author of LF2 Darkfiren, for the extended game system that pushed this engine well past the original, and for the many ideas that shaped how LF2 Engine Mobile detects and runs different kinds of games.
 
 ## Architecture
 
@@ -133,7 +139,7 @@ Vita builds include it.
 
 ## License
 
-OpenLF2's code, scripts, and documentation are MIT-licensed ([LICENSE](LICENSE)). This
+The code, scripts, and documentation of OpenLF2 and of LF2 Engine Mobile's changes are MIT-licensed ([LICENSE](LICENSE)). This
 license does not cover the original game, its executable, or its assets.
 
 ## The original game
@@ -147,5 +153,5 @@ Little Fighter 2 was created by Marti Wong and Starsky Wong. Visit the
 
 Little Fighter 2, Nintendo Switch, PlayStation Vita, Windows, Android, macOS, and iOS
 are names or marks of their respective rights holders. They are used here only to identify
-the game or platforms. OpenLF2 is an independent project and is not affiliated with or
-endorsed by those rights holders.
+the game or platforms. LF2 Engine Mobile is an independent fan-made project and is not affiliated with or
+endorsed by those rights holders, nor by the authors of any mod it can run.

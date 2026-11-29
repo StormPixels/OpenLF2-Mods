@@ -43,7 +43,7 @@ function screen.create(options)
             {" & OpenLF2 team"}},
         {{"1999-2008, all rights reserved"}},
         {{"2026+, MIT licensed"}},
-        {{"lf2.net", "open_original_website", 16}, {"openlf2.github.io/OpenLF2", "open_website"}},
+        {{"lf2.net", "open_original_website", 16}, {"github.com/StormPixels/LF2EM", "open_website"}},
     }
     return {page = "menu", background = (options.menu_seed or 0) % 13 + 1, menu_seed = options.menu_seed or 0, nav = navigation.create(), keyboard = false,
         display = {}, capture = nil, name_player = 0, previous_keys = {}, credits = credits,

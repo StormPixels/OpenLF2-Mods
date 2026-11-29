@@ -187,7 +187,7 @@ public:
 #endif
         // Scale directly to the display's backing pixels on high-density screens.
         const bool restore = desktop_window && placement.has_value();
-        window_.reset(SDL_CreateWindow("OpenLF2", viewport.width, viewport.height,
+        window_.reset(SDL_CreateWindow("LF2 Engine Mobile", viewport.width, viewport.height,
                                       window_flags | SDL_WINDOW_HIGH_PIXEL_DENSITY |
                                       (restore ? SDL_WINDOW_HIDDEN : 0)));
         if (!window_) return error();

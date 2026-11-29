@@ -11,5 +11,11 @@ if(GIT_FOUND)
         set(openlf2_git_hash "${openlf2_git_output}")
     endif()
 endif()
+# The label on the title screen is LF2 Engine Mobile's own: its release name (the Android build passes it in
+# OPENLF2_ANDROID_VERSION_NAME) rather than the OpenLF2 project version.
+set(lf2em_version "${OPENLF2_VERSION}")
+if(DEFINED ENV{OPENLF2_ANDROID_VERSION_NAME} AND NOT "$ENV{OPENLF2_ANDROID_VERSION_NAME}" STREQUAL "")
+    set(lf2em_version "$ENV{OPENLF2_ANDROID_VERSION_NAME}")
+endif()
 file(CONFIGURE OUTPUT "${OPENLF2_BUILD_INFO}" CONTENT
-    "#pragma once\n#define OPENLF2_BUILD_LABEL \"OpenLF2 ${OPENLF2_VERSION} (${openlf2_git_hash})\"\n")
+    "#pragma once\n#define OPENLF2_BUILD_LABEL \"LF2EM ${lf2em_version} (${openlf2_git_hash})\"\n")

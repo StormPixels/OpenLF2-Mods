@@ -326,7 +326,7 @@ Result<std::optional<std::filesystem::path>> offer_installer_download(const std:
     // Android: nothing is downloaded. The user puts the extracted LF2_v2.0a folder into LF2_ENGINE.
     const std::array close{std::string("Close")};
     auto shown = dialog.choose("LF2_ENGINE NOT INSTALLED\n\nPut the LF2_v2.0a folder (data, sprite, ...) in\n" + location
-                               + "\n\nIf it is already there, allow \"All files access\" for OpenLF2 and start it again.", close);
+                               + "\n\nIf it is already there, allow \"All files access\" for LF2 Engine Mobile and start it again.", close);
     if (!shown) return std::unexpected(shown.error());
     return std::optional<std::filesystem::path>{};
 #elif defined(__SWITCH__)
@@ -567,7 +567,7 @@ Result<const GameFolder*> guard_game(const GameScan& scan, const GameFolder* cho
         const bool several = scan.games.size() > 1;
         const std::array answers{std::string(several ? "Choose game" : "Exit")};
         auto shown = dialog.choose("GAME: " + chosen->name + "\n\nThe selected game file is not compatible, or not yet compatible, "
-                                   "with OpenLF2 and cannot be played.", answers);
+                                   "with LF2 Engine Mobile and cannot be played.", answers);
         if (!shown) return std::unexpected(shown.error());
         if (!*shown || !several) return nullptr;
         std::vector<std::string> names;
@@ -1760,7 +1760,7 @@ Result<void> run(const Configuration& config) {
                     : action == "open_marti_website" ? "http://martiwong.com"
                     : action == "open_starsky_website" ? "https://lf2.net/starsky"
                     : action == "open_original_website" ? "https://lf2.net/"
-                    : "https://openlf2.github.io/OpenLF2/";
+                    : "https://github.com/StormPixels/LF2EM";
                 auto shown = platform->open_url(url);
                 if (!shown) std::cerr << "Website: " << shown.error().message << '\n';
                 continue;
@@ -1897,7 +1897,7 @@ const char* signal_name(int number) {
     }
 }
 void on_signal(int number, siginfo_t* info, void* context) {
-    put("\n=== OpenLF2 crash: ");
+    put("\n=== LF2 EM crash: ");
     put(signal_name(number));
     put("\nfault address ");
     put_hex(reinterpret_cast<std::uintptr_t>(info != nullptr ? info->si_addr : nullptr));
@@ -1918,7 +1918,7 @@ void on_signal(int number, siginfo_t* info, void* context) {
     ::raise(number);
 }
 void on_terminate() {
-    put("\n=== OpenLF2: std::terminate (uncaught exception) ===\n");
+    put("\n=== LF2 EM: std::terminate (uncaught exception) ===\n");
     try {
         if (const auto pending = std::current_exception()) std::rethrow_exception(pending);
         put("terminate called with no active exception\n");
@@ -1933,7 +1933,7 @@ void on_terminate() {
 }
 void install(const std::filesystem::path& fallback_directory) {
     std::error_code error;
-    std::filesystem::path directory = "/storage/emulated/0/Android/data/io.github.openlf2.openlf2/files";
+    std::filesystem::path directory = "/storage/emulated/0/Android/data/io.github.stormpixels.lf2em/files";
     if (!std::filesystem::is_directory(directory, error)) directory = fallback_directory;
     const auto current = directory / "openlf2.log";
     std::filesystem::rename(current, directory / "openlf2.previous.log", error);
@@ -1953,7 +1953,7 @@ void install(const std::filesystem::path& fallback_directory) {
     sigemptyset(&action.sa_mask);
     for (const int number : {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL}) ::sigaction(number, &action, nullptr);
     std::set_terminate(on_terminate);
-    put("OpenLF2 log started: ");
+    put("LF2 EM log started: ");
     put(current.c_str());
     put("\n");
 }
@@ -1963,7 +1963,7 @@ void install(const std::filesystem::path& fallback_directory) {
 int run_application(std::span<const std::string> arguments, const std::filesystem::path& directory) {
 #ifdef __ANDROID__
     diagnostics::install(directory);
-    std::cerr << "OpenLF2 start, " << arguments.size() << " argument(s), directory " << directory.string() << '\n';
+    std::cerr << "LF2 EM start, " << arguments.size() << " argument(s), directory " << directory.string() << '\n';
 #endif
     try {
         auto config = configuration(arguments, directory);

@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace 'io.github.openlf2.openlf2'
+    namespace 'io.github.stormpixels.lf2em'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'io.github.openlf2.openlf2'
+        applicationId 'io.github.stormpixels.lf2em'
         minSdk 21
         targetSdk 35
         versionCode project.findProperty('openlf2VersionCode')?.toInteger() ?: 9
