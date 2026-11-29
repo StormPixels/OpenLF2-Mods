@@ -18,6 +18,8 @@ Created and maintained by **StormPixels**.
 
 ## Getting started (Android)
 
+**Video guide:** [How to install LF2 EM on Android](https://youtu.be/4mRteT5U5mc)
+
 1. Download the APK (arm64-v8a, Android 5.0+) from the [Releases](../../releases) page and install it.
 2. Allow **All files access** when asked. LF2 EM creates `/storage/emulated/0/LF2_ENGINE/`.
 3. Put each game in its own folder inside it, for example `LF2_ENGINE/LF2_v2.0a/` (with `data`, `sprite`, ...), or as a `.zip`.
