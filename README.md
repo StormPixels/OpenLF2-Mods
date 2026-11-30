@@ -24,6 +24,7 @@ Created and maintained by **StormPixels**.
 2. Allow **All files access** when asked. LF2 EM creates `/storage/emulated/0/LF2_ENGINE/`.
 3. Put each game in its own folder inside it, for example `LF2_ENGINE/LF2_v2.0a/` (with `data`, `sprite`, ...), or as a `.zip`.
 4. Start LF2 EM. With several games, pick one in **Options → Game**.
+5. If something goes wrong, send `LF2_ENGINE/openlf2.log` (the previous run is in `openlf2.previous.log`).
 
 No game files are included. Provide your own copy. If you see "LF2_ENGINE NOT INSTALLED", the folder
 is empty or the permission is missing. If you see "not compatible", the selected game force closed

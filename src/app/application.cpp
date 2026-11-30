@@ -1822,8 +1822,8 @@ Result<void> run(const Configuration& config) {
 }
 #ifdef __ANDROID__
 // Android has no console, so a crash leaves nothing behind. This writes everything printed to stdout/stderr, plus a
-// crash report (signal, fault address, call stack) and any uncaught exception, to openlf2.log in the app's files
-// directory; the previous run's log is kept as openlf2.previous.log.
+// crash report (signal, fault address, call stack) and any uncaught exception, to openlf2.log in LF2_ENGINE (or, when
+// that cannot be written, the app's own folders); the previous run's log is kept as openlf2.previous.log.
 namespace {
 namespace diagnostics {
 int log_descriptor = -1;
@@ -1933,11 +1933,22 @@ void on_terminate() {
 }
 void install(const std::filesystem::path& fallback_directory) {
     std::error_code error;
-    std::filesystem::path directory = "/storage/emulated/0/Android/data/io.github.stormpixels.lf2em/files";
-    if (!std::filesystem::is_directory(directory, error)) directory = fallback_directory;
-    const auto current = directory / "openlf2.log";
-    std::filesystem::rename(current, directory / "openlf2.previous.log", error);
-    log_descriptor = ::open(current.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
+    // The log goes next to the games, in LF2_ENGINE. Before "All files access" is granted that folder cannot be written,
+    // so the app's own folder under Android/data, and last the app's files directory, take over.
+    const std::filesystem::path candidates[] = {"/storage/emulated/0/LF2_ENGINE",
+                                                "/storage/emulated/0/Android/data/io.github.stormpixels.lf2em/files",
+                                                fallback_directory};
+    std::filesystem::path current;
+    for (const auto& directory : candidates) {
+        std::filesystem::create_directories(directory, error);
+        const auto candidate = directory / "openlf2.log";
+        std::filesystem::rename(candidate, directory / "openlf2.previous.log", error);
+        log_descriptor = ::open(candidate.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
+        if (log_descriptor >= 0) {
+            current = candidate;
+            break;
+        }
+    }
     if (log_descriptor < 0) return;
     ::dup2(log_descriptor, STDOUT_FILENO);
     ::dup2(log_descriptor, STDERR_FILENO);

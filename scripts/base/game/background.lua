@@ -11,7 +11,13 @@ local window_width  -- set by set_window_width; nil = the classic width
 local remapped = {[0x175317] = 0x104f10, [0x575347] = 0x5a4e4b, [0x977757] = 0x9a6e5a, [0x473f1f] = 0x423818}
 local function canonical(path)
     path = path:gsub("\\", "/"):lower()
-    assert(path:match("^[a-z0-9_./-]+$"), "unsupported original resource path: " .. path)
+    -- The rule of the engine's own virtual_path (src/core/files.cpp): printable ASCII without colons, and no empty, "." or ".." parts.
+    -- Game data may use characters such as ( ) + ~ & ' in file names, so more than letters and digits are accepted.
+    local shown = ("%q"):format(path)
+    assert(not path:find("[^\32-\126]") and not path:find(":", 1, true), "unsupported original resource path: " .. shown)
+    for part in (path .. "/"):gmatch("([^/]*)/") do
+        assert(part ~= "" and part ~= "." and part ~= "..", "unsupported original resource path: " .. shown)
+    end
     return path
 end
 function background.load(path)
