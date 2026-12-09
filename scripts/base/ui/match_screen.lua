@@ -1827,8 +1827,13 @@ function screen.draw(state, context, window_bounds)
        and background.bleeds(current.stage, wide.right - wide.left) then
         object_bounds = {left = wide.left, right = wide.right}
     end
-    context.clip(object_bounds and object_bounds.left or 0, 128,
-        object_bounds and object_bounds.right - object_bounds.left or constants.screen.width, view_height - 128)
+    -- The classic picture (550) hides objects above y = 128. A taller background (view_height above 550, scrolled by
+    -- camera_z) is painted all the way up behind the HUD, so a fighter jumping high used to vanish at that line while
+    -- the picture went on above it ("behind the picture"): there objects are only cut at the top edge of the window.
+    local object_top = 128
+    if view_height > constants.screen.height then object_top = wide and wide.top or 0 end
+    context.clip(object_bounds and object_bounds.left or 0, object_top,
+        object_bounds and object_bounds.right - object_bounds.left or constants.screen.width, view_height - object_top)
     local lighting = options.current()
     minibar_mode = current.random_game and constants.modes.demo or current.mode
     hitbox_settings = system_data.hitboxes()
