@@ -91,16 +91,29 @@ end
 
 -- Two "ears" 200 and 600 px right of the camera hear a sound fully within 200 px, fading to
 -- nothing at 400 px.
+-- In a wide layout (1333 / 1018) the view the simulation runs on is wider than 794: the right ear moves out by the extra width
+-- so the hearing area covers the whole picture (otherwise a fighter in the right part of the screen is nearly silent).
+local background_module
+local function extra_width()
+    if background_module == nil then
+        local ok, module = pcall(require, "base/game/background")
+        background_module = ok and module or false
+    end
+    local width = background_module and background_module.window_width and background_module.window_width()
+    if type(width) ~= "number" or width <= 794 then return 0 end
+    return width - 794
+end
+
 local function ears(camera, x)
     local offset = x - camera
-    return hear(offset - spatialization.left_ear_offset), hear(offset - spatialization.right_ear_offset)
+    return hear(offset - spatialization.left_ear_offset), hear(offset - spatialization.right_ear_offset - extra_width())
 end
 
 -- system.dat <sound>: a sound of such an id is not limited by the screen: off-screen it still plays as if it
 -- happened at the nearest edge of the hearing area. [UNCERTAIN] the exact pan and volume.
 local function unbounded(camera, x, id)
     if id ~= nil and system_data.ids("sound")[id] then
-        return math.max(camera + spatialization.left_ear_offset, math.min(camera + spatialization.right_ear_offset, x))
+        return math.max(camera + spatialization.left_ear_offset, math.min(camera + spatialization.right_ear_offset + extra_width(), x))
     end
     return x
 end
