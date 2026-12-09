@@ -1764,12 +1764,24 @@ function screen.draw(state, context, window_bounds)
         -- section that is narrower than the window.
         local limit = stage_width
         if current.stage_bound >= window_width and current.stage_bound < limit then limit = current.stage_bound end
+        -- The width the simulation's camera (view.camera) was computed for: 794 in the classic layout, but the layout's own width
+        -- (1333 or 1018, background.window_width) when a wide layout runs the simulation on that picture (game/camera.lua). Scaling
+        -- a 1333-view camera as if it were a 794-view one applied the correction twice: the picture lagged behind the fighters and
+        -- a stage wider than the window could not be scrolled to its right end.
+        local sim_width = (background.window_width and background.window_width()) or constants.screen.width
         local camera
         if stage_width > window_width and current.stage_bound > 0 and current.stage_bound < window_width then
             -- The open section is narrower than the window: all of it is shown, from its left edge.
             camera = 0
         elseif stage_width > window_width then
-            camera = math.floor(math.min(view.camera, limit - constants.screen.width) * (limit - window_width) / (limit - constants.screen.width))
+            if limit - sim_width <= 0 then
+                camera = 0
+            elseif sim_width >= window_width then
+                -- The simulation's view is already the window (or wider): its camera is the window's camera.
+                camera = math.min(view.camera, limit - window_width)
+            else
+                camera = math.floor(math.min(view.camera, limit - sim_width) * (limit - window_width) / (limit - sim_width))
+            end
         else
             -- A stage narrower than the window is centred.
             camera = math.floor((stage_width - window_width) / 2)
@@ -1778,7 +1790,7 @@ function screen.draw(state, context, window_bounds)
             -- The window moves smoothly when the section opens up, and always holds the classic 794 wide view.
             local previous = state.wide_camera
             if previous then camera = math.max(previous - 10, math.min(previous + 10, camera)) end
-            camera = math.max(view.camera + constants.screen.width - window_width, math.min(view.camera, camera))
+            camera = math.max(view.camera + sim_width - window_width, math.min(view.camera, camera))
             camera = math.max(0, math.min(stage_width - window_width, camera))
             state.wide_camera = camera
         end
@@ -1786,7 +1798,7 @@ function screen.draw(state, context, window_bounds)
             top = window_bounds.top, bottom = window_bounds.bottom}
         -- World x is drawn at x - shift in viewport coordinates.
         local shift = camera - window_bounds.left
-        local classic_right = view.camera + constants.screen.width - shift
+        local classic_right = view.camera + sim_width - shift
         view = {camera = shift, items = view.items, paused = view.paused, shake = view.shake, stage = view.stage,
             time_left = view.time_left, time_row = view.time_row, cost_pool = view.cost_pool, cost_y = view.cost_y, kills = view.kills, kill_clock = view.kill_clock, etc_width = view.etc_width, names_kind = view.names_kind, boss_slot = view.boss_slot}
         -- Only matters for a stage narrower than the window.

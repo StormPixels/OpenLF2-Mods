@@ -266,7 +266,10 @@ local function start_phase(state, run)
     -- LF2 Darkfiren's Beat the Clock: a phase's `time:` is the seconds (30 ticks each) to beat it in.
     run.time_left = (data.time and data.time >= 0) and data.time * 30 or nil
     if data.music ~= "" then music.play(data.music) end
-    state.camera_limit = data.bound - constants.screen.width
+    -- The camera's limit is the section's end minus the width of the view the simulation runs on (794, or 1333 / 1018 in a wide layout).
+    local ok_background, background = pcall(require, "base/game/background")
+    local view_width = ok_background and background and background.window_width and background.window_width() or constants.screen.width
+    state.camera_limit = data.bound - view_width
     state.stage_bound = data.bound
     if survival_features(run, group) then
         for index = 0, constants.first_spawned_slot - 1 do
