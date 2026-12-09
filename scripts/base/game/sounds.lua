@@ -90,32 +90,43 @@ local function hear(distance)
 end
 
 -- Two "ears" 200 and 600 px right of the camera hear a sound fully within 200 px, fading to
--- nothing at 400 px.
--- In a wide layout (1333 / 1018) the view the simulation runs on is wider than 794: the right ear moves out by the extra width
--- so the hearing area covers the whole picture (otherwise a fighter in the right part of the screen is nearly silent).
+-- nothing at 400 px (the original 794 px view).
+-- In a wide layout (1333 / 1018) the view the simulation runs on is wider than 794. Moving only the right ear out
+-- left a dead zone in the middle (at 1333 the centre of the picture was 466 px from one ear and 473 px from the
+-- other, beyond the 400 px audible radius, so fighters there were almost silent). Instead the horizontal offset
+-- from the camera is mapped back onto the 794 px picture the ears were made for: the visible width is squeezed
+-- into 0..794 and the margin outside the picture keeps its original size, so the whole picture is covered.
 local background_module
-local function extra_width()
+local function view_width()
     if background_module == nil then
         local ok, module = pcall(require, "base/game/background")
         background_module = ok and module or false
     end
     local width = background_module and background_module.window_width and background_module.window_width()
-    if type(width) ~= "number" or width <= 794 then return 0 end
-    return width - 794
+    if type(width) ~= "number" or width <= 794 then return 794 end
+    return width
 end
 
-local function ears(camera, x)
-    local offset = x - camera
-    return hear(offset - spatialization.left_ear_offset), hear(offset - spatialization.right_ear_offset - extra_width())
+local function normalized(offset)
+    local width = view_width()
+    if width == 794 then return offset end
+    if offset < 0 then return offset end
+    if offset > width then return 794 + (offset - width) end
+    return offset * 794 / width
+end
+
+-- Left and right ear strength of a sound `offset` px right of the camera (already normalized to the 794 px view).
+local function ears(offset)
+    return hear(offset - spatialization.left_ear_offset), hear(offset - spatialization.right_ear_offset)
 end
 
 -- system.dat <sound>: a sound of such an id is not limited by the screen: off-screen it still plays as if it
 -- happened at the nearest edge of the hearing area. [UNCERTAIN] the exact pan and volume.
-local function unbounded(camera, x, id)
+local function unbounded(offset, id)
     if id ~= nil and system_data.ids("sound")[id] then
-        return math.max(camera + spatialization.left_ear_offset, math.min(camera + spatialization.right_ear_offset + extra_width(), x))
+        return math.max(spatialization.left_ear_offset, math.min(spatialization.right_ear_offset, offset))
     end
-    return x
+    return offset
 end
 
 local function queue(state, bank, key, x, id)
@@ -127,7 +138,7 @@ local function queue(state, bank, key, x, id)
         state.sound_order = state.sound_order or {}
         state.sound_order[#state.sound_order + 1] = channel
     end
-    local left, right = ears(state.camera or 0, unbounded(state.camera or 0, x, id))
+    local left, right = ears(unbounded(normalized(x - (state.camera or 0)), id))
     channel.left = channel.left + left
     channel.right = channel.right + right
 end
