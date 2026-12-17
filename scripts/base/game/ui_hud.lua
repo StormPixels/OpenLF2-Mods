@@ -99,7 +99,10 @@ function ui_hud.parse_groups(text, tag, group)
                 current = {}
             elseif current then
                 for key, value in line:gmatch("([%w_]+)%s*:%s*(%S+)") do
-                    if key == "pic" then current.pic = path_of(value)
+                    -- `pic` of a <stats_count> count is the number 0..5 of the letters (words0..words5), not a path;
+                    -- only the pictures of <effect> layers (and the like) are paths.
+                    if key == "pic" and tonumber(value) then current.pic = tonumber(value)
+                    elseif key == "pic" then current.pic = path_of(value)
                     elseif tonumber(value) then current[key] = tonumber(value) end
                 end
             end
